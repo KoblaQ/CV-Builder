@@ -1,0 +1,120 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-ci:
+    name: Backend Build & Tests (with MongoDB)
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    defaults:
+      run:
+        working-directory: cv-builder-server
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: cv-builder-server/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Type-check, build, and run unit + MongoDB integration tests
+        env:
+          PORT: '3000'
+          MONGODB_URI: mongodb://127.0.0.1:27017/cvBuilderTest
+          TEST_MONGODB_URI: mongodb://127.0.0.1:27017/cvBuilderTest
+          JWT_SECRET: ci-test-jwt-secret-key-0123456789abcdef
+          USER_SALT_ROUNDS: '4'
+          CLIENT_ORIGIN: http://127.0.0.1:4173
+        run: npm test
+
+  frontend-ci:
+    name: Frontend Lint & Production Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cv-builder-client
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: cv-builder-client/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Type-check & build production bundle
+        run: npm run build
+
+  e2e-playwright:
+    name: Playwright E2E Tests
+    runs-on: ubuntu-latest
+    needs: [backend-ci, frontend-ci]
+    defaults:
+      run:
+        working-directory: cv-builder-client
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: cv-builder-client/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build production bundle for Playwright preview server
+        run: npm run build
+
+      - name: Run Playwright E2E tests
+        run: npm run test:e2e
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: cv-builder-client/playwright-report/
+          retention-days: 7

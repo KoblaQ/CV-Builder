@@ -2,6 +2,8 @@ import { Schema, model } from 'mongoose';
 import {
   AboutMeEntry,
   CertificateEntry,
+  CustomSectionEntry,
+  CustomSectionItem,
   CvData,
   EducationEntry,
   LanguageEntry,
@@ -9,6 +11,7 @@ import {
   SkillEntry,
   UserInfoEntry,
   WorkExperienceEntry,
+  WorkExperienceVersion,
 } from '../types';
 
 export const userInfoEntrySchema = new Schema<UserInfoEntry>({
@@ -27,6 +30,13 @@ export const aboutMeSchema = new Schema<AboutMeEntry>({
   isVisible: Boolean,
 });
 
+export const workExperienceVersionSchema = new Schema<WorkExperienceVersion>({
+  versionName: { type: String, required: true },
+  position: String,
+  keywords: [String],
+  jobDescription: [String],
+});
+
 export const workExperienceSchema = new Schema<WorkExperienceEntry>({
   companyName: String,
   position: String,
@@ -34,6 +44,8 @@ export const workExperienceSchema = new Schema<WorkExperienceEntry>({
   endDate: String,
   jobDescription: [String],
   isVisible: Boolean,
+  activeVersionId: String,
+  versions: [workExperienceVersionSchema],
 });
 
 export const educationSchema = new Schema<EducationEntry>({
@@ -48,15 +60,32 @@ export const educationSchema = new Schema<EducationEntry>({
 
 export const skillSchema = new Schema<SkillEntry>({
   name: String,
+  displayName: String,
   categoryId: String,
   keywords: [String],
   isVisible: Boolean,
+  isBold: { type: Boolean, default: false },
+});
+
+export const customSectionItemSchema = new Schema<CustomSectionItem>({
+  title: { type: String, required: true },
+  subtitle: String,
+  dateRange: String,
+  description: String,
+  bullets: [String],
+});
+
+export const customSectionSchema = new Schema<CustomSectionEntry>({
+  title: { type: String, required: true },
+  isVisible: { type: Boolean, default: true },
+  items: [customSectionItemSchema],
 });
 
 export const projectSchema = new Schema<ProjectEntry>({
   name: String,
   description: String,
   techStack: [String],
+  keywords: [String],
   url: String,
   isVisible: Boolean,
 });
@@ -75,19 +104,26 @@ export const certificateSchema = new Schema<CertificateEntry>({
   isVisible: Boolean,
 });
 
-const cvSchema = new Schema<CvData>({
-  user: String,
-  // user: {type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true},
-  cvName: String,
-  personalInfo: userInfoEntrySchema,
-  aboutMe: [aboutMeSchema],
-  workExperience: [workExperienceSchema],
-  education: [educationSchema],
-  skills: [skillSchema],
-  projects: [projectSchema],
-  languages: [languageSchema],
-  certificates: [certificateSchema],
-});
+const cvSchema = new Schema<CvData>(
+  {
+    user: { type: String, required: true, index: true },
+    cvName: { type: String, required: true },
+    targetJobTitle: String,
+    lastTailoredAt: Date,
+    personalInfo: userInfoEntrySchema,
+    aboutMe: [aboutMeSchema],
+    workExperience: [workExperienceSchema],
+    education: [educationSchema],
+    skills: [skillSchema],
+    projects: [projectSchema],
+    languages: [languageSchema],
+    certificates: [certificateSchema],
+    sectionVisibility: { type: Schema.Types.Mixed, default: {} },
+    sectionOrder: [String],
+    customSections: [customSectionSchema],
+  },
+  { timestamps: true },
+);
 
 cvSchema.set('toJSON', {
   transform: (_document, returnedObject: Record<string, any>) => {

@@ -15,9 +15,23 @@ const userSchema = new Schema<IUser>({
     required: true,
     unique: true, // Email must be unique
   },
+  phone: {
+    type: String,
+    default: '',
+  },
+  googleId: {
+    type: String,
+    sparse: true,
+    unique: true,
+  },
+  authProvider: {
+    type: String,
+    enum: ['local', 'google'],
+    default: 'local',
+  },
   passwordHash: {
     type: String,
-    required: true,
+    required: false,
   },
   // cvs: [
   //   {

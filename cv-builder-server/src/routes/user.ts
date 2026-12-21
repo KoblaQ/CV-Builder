@@ -1,95 +1,34 @@
 import express, { NextFunction, Request, Response } from 'express';
-import userService from '../services/userService';
-
-import { NewUserEntrySchema, UpdateUserEntrySchema } from '../utils';
+import bcrypt from 'bcrypt';
 import { z } from 'zod';
-
-import { NewUserEntry, IUser, UpdateUserEntry } from '../types';
+import User from '../models/user';
+import CV from '../models/cv';
+import SkillsCategoryModel from '../models/skillsCategory';
+import userService from '../services/userService';
+import { ChangePasswordSchema, UpdateUserEntrySchema } from '../utils';
+import { IUser, UpdateUserEntry } from '../types';
+import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
+import { USER_SALT_ROUNDS } from '../utils/config';
 
 const router = express.Router();
 
-/**
- * @swagger
- * /api/users:
- *   get:
- *     summary: Get all users
- *     tags:
- *       - Users
- *     responses:
- *       200:
- *         description: List of all users
- *         content:
- *           application/json:
- *             schema:
- *               type: array
- *               items:
- *                 $ref: '#/components/schemas/User'
- */
-// Get all users
-router.get('/', async (_req, res: Response<IUser[]>) => {
-  const users = await userService.getAllUsers();
-  res.send(users);
-});
+router.use(requireAuth);
 
-// Get user by id
-router.get('/:id', async (req, res: Response<IUser | { error: string }>) => {
-  const user = await userService.findById(String(req.params.id));
-
-  if (user) {
-    res.send(user);
-  } else {
-    res.status(404).send({ error: 'User not found' });
-  }
-});
-
-// Delete user by id
-router.delete('/:id', async (req, res: Response<IUser | { error: string }>) => {
-  const deletedUser = await userService.deleteUser(req.params.id);
-
-  if (deletedUser) {
-    return res.status(204).end();
-  } else {
-    return res.status(401).json({ error: 'User not found' });
-  }
-});
-
-// Add User (Using Zod for Validation)
-const newUserParser = (req: Request, _res: Response, next: NextFunction) => {
-  try {
-    NewUserEntrySchema.parse(req.body);
-    next();
-  } catch (error: unknown) {
-    next(error);
-  }
-};
-
-const errorMiddleWare = (
-  error: unknown,
-  _req: Request,
-  res: Response,
-  next: NextFunction,
-) => {
-  if (error instanceof z.ZodError) {
-    res.status(400).send({ error: error.issues });
-  } else {
-    next(error);
-  }
-};
-
-// ADD USER
-router.post(
-  '/',
-  newUserParser,
+router.get(
+  '/me',
   async (
-    req: Request<unknown, unknown, NewUserEntry>,
-    res: Response<IUser>,
+    req: AuthenticatedRequest,
+    res: Response<IUser | { error: string }>,
   ) => {
-    const addedEntry = await userService.addUser(req.body);
-    res.json(addedEntry);
+    const user = await userService.findById(String(req.userId));
+    if (user) {
+      res.send(user);
+    } else {
+      res.status(404).send({ error: 'User not found' });
+    }
   },
 );
 
-// Update User using ZOD Validator
 const updateUserParser = (req: Request, _res: Response, next: NextFunction) => {
   try {
     UpdateUserEntrySchema.parse(req.body);
@@ -100,18 +39,126 @@ const updateUserParser = (req: Request, _res: Response, next: NextFunction) => {
 };
 
 router.put(
-  '/:id',
+  '/me',
   updateUserParser,
   async (
-    req: Request<{ id: string }, unknown, UpdateUserEntry>,
-    res: Response<IUser | { error: string }>,
+    req: AuthenticatedRequest<Record<string, string>, unknown, UpdateUserEntry>,
+    res: Response,
+    next: NextFunction,
   ) => {
-    const id = req.params.id;
-    const updateFields: Partial<IUser> = req.body;
-    const updatedEntry = await userService.updateUser(id, updateFields);
-    res.json(updatedEntry ?? { error: 'Error updating' });
+    try {
+      const updates: UpdateUserEntry = { ...req.body };
+      if (updates.email) {
+        const normalized = updates.email.trim().toLowerCase();
+        const existing = await User.findOne({
+          email: normalized,
+          _id: { $ne: req.userId },
+        });
+        if (existing) {
+          res.status(409).json({ error: 'This email is already in use' });
+          return;
+        }
+        updates.email = normalized;
+      }
+
+      const updatedEntry = await userService.updateUser(
+        String(req.userId),
+        updates,
+      );
+      if (!updatedEntry) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+      res.json({
+        user: {
+          id: updatedEntry._id?.toString() ?? String(req.userId),
+          firstName: updatedEntry.firstName,
+          lastName: updatedEntry.lastName,
+          email: updatedEntry.email,
+          phone: updatedEntry.phone ?? '',
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
   },
 );
 
-router.use(errorMiddleWare);
+router.put(
+  '/me/password',
+  async (
+    req: AuthenticatedRequest<
+      Record<string, string>,
+      unknown,
+      { currentPassword: string; newPassword: string }
+    >,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const parsed = ChangePasswordSchema.parse(req.body);
+      const user = await User.findById(req.userId);
+      if (!user) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+
+      if (user.passwordHash) {
+        const valid = await bcrypt.compare(
+          parsed.currentPassword,
+          user.passwordHash,
+        );
+        if (!valid) {
+          res.status(401).json({ error: 'Current password is incorrect' });
+          return;
+        }
+      }
+
+      user.passwordHash = await bcrypt.hash(
+        parsed.newPassword,
+        USER_SALT_ROUNDS,
+      );
+      await user.save();
+      res.json({ message: 'Password updated successfully' });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.delete(
+  '/me',
+  async (
+    req: AuthenticatedRequest,
+    res: Response<IUser | { error: string }>,
+    next: NextFunction,
+  ) => {
+    try {
+      const userId = String(req.userId);
+      await CV.deleteMany({ user: userId });
+      await SkillsCategoryModel.deleteMany({ user: userId });
+      const deletedUser = await userService.deleteUser(userId);
+      if (deletedUser) {
+        res.status(204).end();
+      } else {
+        res.status(404).json({ error: 'User not found' });
+      }
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.use(
+  (error: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (error instanceof z.ZodError) {
+      res
+        .status(400)
+        .json({ error: error.issues[0]?.message ?? 'Invalid input', issues: error.issues });
+      return;
+    }
+    next(error);
+  },
+);
+
 export default router;

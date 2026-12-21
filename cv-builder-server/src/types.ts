@@ -4,6 +4,7 @@ import {
   UpdateUserEntrySchema,
   NewUserInfoEntrySchema,
   NewWorkExperienceEntrySchema,
+  NewWorkExperienceVersionSchema,
   NewEducationEntrySchema,
   NewSkillsCategoryEntrySchema,
   NewSkillEntrySchema,
@@ -12,22 +13,35 @@ import {
   NewCertificateEntrySchema,
   NewCvDataEntrySchema,
   UpdateCvDataEntrySchema,
+  RegisterSchema,
+  LoginSchema,
+  TailorRequestSchema,
 } from './utils';
 import { z } from 'zod';
 
 // USER INFORMATION
 export type IUser = {
   _id?: string;
-  // id: string;
+  id?: string;
   firstName: string;
   lastName: string;
   email: string;
-  passwordHash: string;
+  phone?: string;
+  googleId?: string;
+  authProvider?: 'local' | 'google';
+  passwordHash?: string;
   cvs?: string[];
 };
 
-// Non-Sensitive User data
-export type NonSensitiveUser = Omit<IUser, 'id'>;
+export type PublicUser = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone?: string;
+};
+
+export type NonSensitiveUser = Omit<IUser, 'passwordHash'>;
 
 export type UserInfoEntry = {
   _id?: string;
@@ -47,6 +61,14 @@ export type AboutMeEntry = {
   isVisible: boolean;
 };
 
+export type WorkExperienceVersion = {
+  _id?: string;
+  versionName: string;
+  position?: string;
+  keywords: string[];
+  jobDescription: string[];
+};
+
 export type WorkExperienceEntry = {
   _id?: string;
   companyName: string;
@@ -55,6 +77,8 @@ export type WorkExperienceEntry = {
   endDate?: string;
   jobDescription: string[];
   isVisible: boolean;
+  activeVersionId?: string;
+  versions?: WorkExperienceVersion[];
 };
 
 export type EducationEntry = {
@@ -68,7 +92,6 @@ export type EducationEntry = {
   isVisible: boolean;
 };
 
-// SKILLS Category INFORMATION
 export interface SkillsCategory {
   _id?: string;
   id: string;
@@ -79,10 +102,27 @@ export interface SkillsCategory {
 export type SkillEntry = {
   _id?: string;
   name: string;
+  displayName?: string;
   categoryId: string;
   keywords: string[];
-  // orderIndex?: number;
   isVisible: boolean;
+  isBold?: boolean;
+};
+
+export type CustomSectionItem = {
+  _id?: string;
+  title: string;
+  subtitle?: string;
+  dateRange?: string;
+  description?: string;
+  bullets?: string[];
+};
+
+export type CustomSectionEntry = {
+  _id?: string;
+  title: string;
+  isVisible: boolean;
+  items: CustomSectionItem[];
 };
 
 export type ProjectEntry = {
@@ -90,6 +130,7 @@ export type ProjectEntry = {
   name: string;
   description: string;
   techStack: string[];
+  keywords?: string[];
   url: string;
   isVisible: boolean;
 };
@@ -110,21 +151,12 @@ export type CertificateEntry = {
   isVisible: boolean;
 };
 
-// export type CvData = {
-//   user: string;
-//   cvName: string;
-//   personalInfo: UserInfoEntry;
-//   aboutMe: AboutMeEntry[];
-//   workExperience: WorkExperienceEntry[];
-//   education: EducationEntry[];
-//   skills: SkillEntry[];
-//   projects: ProjectEntry[];
-//   languages: LanguageEntry[];
-//   certificates?: CertificateEntry[];
-// };
 export interface CvData {
+  id?: string;
   user: string;
   cvName: string;
+  targetJobTitle?: string;
+  lastTailoredAt?: string | Date;
   personalInfo: UserInfoEntry;
   aboutMe?: AboutMeEntry[];
   workExperience?: WorkExperienceEntry[];
@@ -133,13 +165,69 @@ export interface CvData {
   projects?: ProjectEntry[];
   languages?: LanguageEntry[];
   certificates?: CertificateEntry[];
+  sectionVisibility?: Record<string, boolean>;
+  sectionOrder?: string[];
+  customSections?: CustomSectionEntry[];
+}
+
+export interface TailorSkillMatch {
+  skillId: string;
+  name: string;
+  categoryId: string;
+  matchedTerms: string[];
+  selected: boolean;
+}
+
+export interface TailorExperienceSelection {
+  experienceId: string;
+  companyName: string;
+  selectedVersionId?: string;
+  selectedVersionName?: string;
+  previousVersionId?: string;
+  matchedKeywords: string[];
+  score: number;
+  isVisible: boolean;
+}
+
+export interface TailorProjectRanking {
+  projectId: string;
+  name: string;
+  techStack: string[];
+  matchedTerms: string[];
+  score: number;
+  selected: boolean;
+}
+
+export interface TailorAboutMeSelection {
+  aboutMeId: string;
+  role: string;
+  score: number;
+  selected: boolean;
+}
+
+export interface TailorReport {
+  jobTitle?: string;
+  matchScore: number;
+  extractedJobKeywords: string[];
+  matchedSkills: TailorSkillMatch[];
+  unmatchedSkills: TailorSkillMatch[];
+  missingKeywords: string[];
+  experienceSelections: TailorExperienceSelection[];
+  projectRankings: TailorProjectRanking[];
+  aboutMeSelection: TailorAboutMeSelection | null;
+  applied: boolean;
 }
 
 // Infer from the schema (./utils)
 export type NewUserEntry = z.infer<typeof NewUserEntrySchema>;
 export type UpdateUserEntry = z.infer<typeof UpdateUserEntrySchema>;
+export type RegisterEntry = z.infer<typeof RegisterSchema>;
+export type LoginEntry = z.infer<typeof LoginSchema>;
 export type NewUserInfoEntry = z.infer<typeof NewUserInfoEntrySchema>;
 export type NewAboutMeEntry = z.infer<typeof NewAboutMeEntrySchema>;
+export type NewWorkExperienceVersion = z.infer<
+  typeof NewWorkExperienceVersionSchema
+>;
 export type NewWorkExperienceEntry = z.infer<
   typeof NewWorkExperienceEntrySchema
 >;
@@ -153,3 +241,4 @@ export type NewSkillsCategoryEntry = z.infer<
 >;
 export type NewCvDataEntry = z.infer<typeof NewCvDataEntrySchema>;
 export type UpdateCvDataEntry = z.infer<typeof UpdateCvDataEntrySchema>;
+export type TailorRequest = z.infer<typeof TailorRequestSchema>;

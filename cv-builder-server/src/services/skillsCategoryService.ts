@@ -1,32 +1,20 @@
-import { v1 as uuid } from 'uuid';
+import SkillsCategoryModel from '../models/skillsCategory';
+import { NewSkillsCategoryEntry } from '../types';
 
-import skillsCategories from '../data/skillsCategories';
-
-import { SkillsCategory, NewSkillsCategoryEntry } from '../types';
-
-const getAllSkillsCategories = (): SkillsCategory[] => {
-  return skillsCategories;
+const getAllByUser = async (userId: string) => {
+  return SkillsCategoryModel.find({ user: userId }).sort({ name: 1 });
 };
 
-const findById = (id: string): SkillsCategory | undefined => {
-  const category = skillsCategories.find((category) => category.id === id);
-  return category;
-};
-
-// Add Category (if needed in the future)
-const AddCategory = (entry: NewSkillsCategoryEntry): SkillsCategory => {
-  // const { name } = entry;
-  const newCategoryEntry = {
-    ...entry,
-    id: uuid(),
-    isVisible: true, // ADD isVisible property when creating a new category
-  };
-  skillsCategories.push(newCategoryEntry);
-  return newCategoryEntry;
+const addCategory = async (userId: string, entry: NewSkillsCategoryEntry) => {
+  const trimmedName = entry.name.trim();
+  return SkillsCategoryModel.findOneAndUpdate(
+    { user: userId, name: trimmedName },
+    { $setOnInsert: { user: userId, name: trimmedName, isVisible: true } },
+    { upsert: true, returnDocument: 'after' },
+  );
 };
 
 export default {
-  getAllSkillsCategories,
-  findById,
-  AddCategory,
+  getAllByUser,
+  addCategory,
 };
